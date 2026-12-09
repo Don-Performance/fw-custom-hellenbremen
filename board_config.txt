@@ -216,3 +216,16 @@ dpecm_date_t dpecmLatestWriteDate;Date and time ("YYYY-MM-DD HH:MM:SS") of the m
 dpecm_date_t dpecmProgrammingDate;Date and time (UTC, "YYYY-MM-DD HH:MM:SS") the OTP block in use was programmed during production. Empty if not recorded. Overwritten on every boot and burn.
 
 float canRpmFilterAlpha;Smoothing factor for the RPM sent to the dashboard (CAN 0x142, every 10 ms). 1 = unfiltered, lower = calmer needle but slower response. 0.3 settles in ~30 ms, 0.15 in ~60 ms.;"", 1, 0, 0.01, 1, 2
+
+! Untracked VE autotune data: changes saved by the autotune on shutdown (autotuneAutoBurn), where no tool saw them.
+! Accumulated over every such save until a tool takes them over and resets them (cmd_autotune_reset_untracked).
+! Written by the firmware only on that save and on the reset, both of which make TS re-read this page.
+! noMsqSave: loading a tune never overwrites them. controllerPriority: on a mismatch the ECU's values win.
+int16_t[VE_LOAD_COUNT x VE_RPM_COUNT] autoscale veFrontTableUntrackedDelta;Front VE change saved without a tool since the last reset;"%", 0.1, 0, -200, 200, 1, noMsqSave,controllerPriority
+uint16_t[VE_LOAD_COUNT x VE_RPM_COUNT] veFrontTableUntrackedHits;Front autotune hits saved without a tool since the last reset (saturates at 65535);"", 1, 0, 0, 65535, 0, noMsqSave,controllerPriority
+int16_t[VE_LOAD_COUNT x VE_RPM_COUNT] autoscale veRearTableUntrackedDelta;Rear VE change saved without a tool since the last reset;"%", 0.1, 0, -200, 200, 1, noMsqSave,controllerPriority
+uint16_t[VE_LOAD_COUNT x VE_RPM_COUNT] veRearTableUntrackedHits;Rear autotune hits saved without a tool since the last reset (saturates at 65535);"", 1, 0, 0, 65535, 0, noMsqSave,controllerPriority
+! uint8_t and not bit on purpose: the generator writes bit fields without any options, so a bit could not be
+! noMsqSave. It would then be stored in tunes while the tables above are not, and loading an older tune would
+! restore a stale flag next to the current tables (data reported as absent, or an empty reset reported as data).
+uint8_t autotuneUntrackedData;1 if the untracked autotune tables hold data. Cleared only by the reset command.;"", 1, 0, 0, 1, 0, noMsqSave,controllerPriority

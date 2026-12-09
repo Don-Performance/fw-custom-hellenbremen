@@ -390,6 +390,12 @@ static void boardSanitizeConfig() {
 	}
 }
 
+// rusEFI stores two copies of the configuration in internal flash. On a dual-bank 2 MB STM32F7 they are only
+// 32 KB apart (0x08100000 / 0x08108000, see getFlashAddrFirstCopy() in ext/rusefi stm32f7/mpu_util.cpp).
+// A larger configuration makes every burn erase and overwrite the end of the first copy with the second,
+// so the first copy fails its CRC check, and a power loss during a (shutdown) burn can corrupt both.
+static_assert(sizeof(persistent_config_container_s) <= 32 * 1024, "Configuration exceeds the 32 KB flash slot of a dual-bank STM32F7");
+
 // Writes the 96-bit STM32 unique ID as 24 uppercase hex characters, most significant word first
 // (UID[2] UID[1] UID[0]). The field is fixed-length and not null-terminated, like vinNumber.
 static void setDpecmHardwareId() {
@@ -883,6 +889,9 @@ void boardHandleTsCommand(uint16_t subsystem, uint16_t index) {
 			break;
 		case 0x17:
 			boardScheduleHardReset();
+			break;
+		case 0x18:
+			autotuneState.resetUntrackedData();
 			break;
 		default:
 			break;

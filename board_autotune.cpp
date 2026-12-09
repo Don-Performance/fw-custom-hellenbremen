@@ -136,7 +136,10 @@ void AutotuneState::averageWeighting(live_data_autotune_s& cylinder, const bilin
 		runningAverage    = candidateAverage;
 		tableDelta        = runningAverage - originalValue;
 		accumulatedWeight = clampF(0.0f, accumulatedWeight + vote.weight, config->autotuneActiveMaxWeight);
-		hitCount++;
+		// Saturate instead of wrapping to 0: the hits also feed the untracked hit tables
+		if (hitCount < UINT16_MAX) {
+			hitCount++;
+		}
 
 		tuneRan = true;
 	}
@@ -366,15 +369,9 @@ void AutotuneState::applyingToRAM() {
 	return;
 }
 
+// Burn requested by a tool (TS command), which therefore knows about the change
 void AutotuneState::burningROM() {
-	if (!running && (tuneRan || m_pendingBurn)) {
-		applyingToRAM(); // Otherwise the tune doesn't land in config->veTable/veFrontTable
-		if (!getNeedToWriteConfiguration()) {
-			requestBurn();
-		}
-		
-		m_pendingBurn = false;
-	}
+	saveTune(false);
 
 	return;
 }
@@ -385,9 +382,106 @@ void AutotuneState::onShutdown() {
 		toggleRunning();
 	}
 
+	// No tool takes part in this save, so its changes are recorded as untracked
 	if (config->autotuneAutoBurn) {
-		burningROM();
+		saveTune(true);
 	}
+
+	return;
+}
+
+// Called repeatedly (e.g. on every shutdown CAN frame), but only acts once per tune:
+// applyingToRAM() clears tuneRan and m_pendingBurn is cleared below.
+void AutotuneState::saveTune(bool untracked) {
+	if (running || !(tuneRan || m_pendingBurn)) {
+		return;
+	}
+
+	applyingToRAM(); // Otherwise the tune doesn't land in config->veTable/veFrontTable
+
+	// Before the burn request, so the same flash write stores the tables and the tune
+	if (untracked) {
+		recordUntrackedChanges();
+	}
+
+	if (!getNeedToWriteConfiguration()) {
+		requestBurn();
+	}
+
+	m_pendingBurn = false;
+
+	return;
+}
+
+// Adds the session's change of each cell, as it is about to be saved, and its hits to the untracked tables.
+// Returns true if any cell changed or was hit.
+template <typename TDelta, typename THits, typename TVe>
+static bool accumulateUntrackedChanges(
+	TDelta (&untrackedDelta)[VE_LOAD_COUNT][VE_RPM_COUNT],
+	THits (&untrackedHits)[VE_LOAD_COUNT][VE_RPM_COUNT],
+	const TVe (&veTable)[VE_LOAD_COUNT][VE_RPM_COUNT],
+	const live_data_autotune_s& session) {
+	bool anyChange = false;
+
+	for (size_t loadIdx = 0; loadIdx < VE_LOAD_COUNT; loadIdx++) {
+		for (size_t rpmIdx = 0; rpmIdx < VE_RPM_COUNT; rpmIdx++) {
+			// Saved value minus the value at session start, both in the table's own 0.1 % resolution
+			const float    sessionDelta = (float)veTable[loadIdx][rpmIdx] - session.preTuneVeTable[loadIdx][rpmIdx];
+			const uint16_t sessionHits  = session.hitCount[loadIdx][rpmIdx];
+
+			if (sessionDelta == 0.0f && sessionHits == 0) {
+				continue;
+			}
+
+			// The net change stays within the VE range, the clamp only guards the int16 storage
+			untrackedDelta[loadIdx][rpmIdx] = clampF(-200.0f, (float)untrackedDelta[loadIdx][rpmIdx] + sessionDelta, 200.0f);
+
+			const uint32_t hits = (uint32_t)untrackedHits[loadIdx][rpmIdx] + sessionHits;
+			untrackedHits[loadIdx][rpmIdx] = (uint16_t)(hits > UINT16_MAX ? UINT16_MAX : hits);
+
+			anyChange = true;
+		}
+	}
+
+	return anyChange;
+}
+
+void AutotuneState::recordUntrackedChanges() {
+	const bool frontChanged = accumulateUntrackedChanges(
+		config->veFrontTableUntrackedDelta, config->veFrontTableUntrackedHits, config->veFrontTable, m_front);
+	const bool rearChanged = accumulateUntrackedChanges(
+		config->veRearTableUntrackedDelta, config->veRearTableUntrackedHits, config->veTable, m_rear);
+
+	if (frontChanged || rearChanged) {
+		config->autotuneUntrackedData = 1;
+	}
+
+	// The firmware changed the settings page behind TS: make TS re-read it (and ignore its writes meanwhile)
+	// instead of reporting a CRC mismatch or writing its stale copy back
+	onApplyPreset();
+
+	return;
+}
+
+// TS command, once a tool has taken over the untracked data
+void AutotuneState::resetUntrackedData() {
+	setTable(config->veFrontTableUntrackedDelta, 0.0f);
+	setTable(config->veFrontTableUntrackedHits,  (uint16_t)0);
+	setTable(config->veRearTableUntrackedDelta,  0.0f);
+	setTable(config->veRearTableUntrackedHits,   (uint16_t)0);
+	config->autotuneUntrackedData = 0;
+
+	// See recordUntrackedChanges()
+	onApplyPreset();
+
+	// Persist right away, otherwise the old data would be back (and taken over twice) after a power cycle.
+	// A tune applied to RAM but not yet burned is stored along with it. It stays pending and is still
+	// recorded as untracked on the shutdown save, as that save compares against the session start.
+	if (!getNeedToWriteConfiguration()) {
+		requestBurn();
+	}
+
+	return;
 }
 
 void AutotuneState::prepareFetchData() {
@@ -407,6 +501,8 @@ void AutotuneState::prepareFetchData() {
 // Raises the page refresh flag for exactly one live data read after a fetch,
 // so TS re-reads page 4 once (see board_event_triggers.ini)
 void AutotuneState::onLiveDataRead() {
+	autotuneUntrackedInd = config->autotuneUntrackedData != 0;
+
 	if (autotunePageRefreshFlag) {
 		autotunePageRefreshFlag = false;
 	} else if (m_pageRefreshPending) {
