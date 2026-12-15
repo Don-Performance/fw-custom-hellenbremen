@@ -34,7 +34,9 @@ jobs:
       - uses: ./ext/rusefi/.github/workflows/custom-board-build
         with:
           new_tag: ${{steps.set-variables.outputs.release_date}}
-          artifacts: bundle
+          artifacts: bin
+          # Default is "ini ftp_upload_bundles" (rusEFI servers); we upload the INI ourselves below
+          uploads: ''
           # artifacts: bin srec hex list map elf bundle autoupdate
           push: ${{steps.set-variables.outputs.push}}
           # Simulator run commits "Auto-generated Default Tune" (generated/simulator_tune*.msq) when push is enabled
@@ -44,38 +46,20 @@ jobs:
           # Board live data (relative to ext/rusefi/firmware); the leading comma appends it to rusEFI's LiveData.yaml
           EXTRA_LIVE_DATA_FILE: ",../../../board_live_data.yaml"
 
-      - name: Extract firmware artifacts from bundle
+      - name: Collect firmware artifacts
         run: |
           set -euo pipefail
 
           : "${SHORT_BOARD_NAME:?SHORT_BOARD_NAME not exported by custom-board-build}"
 
-          mapfile -t bundle_zips < <(find ext/rusefi/artifacts -maxdepth 1 -type f -name "*_bundle_${SHORT_BOARD_NAME}.zip" ! -name '*_autoupdate.zip' | sort)
-          if [ "${#bundle_zips[@]}" -ne 1 ]; then
-            printf 'Expected exactly one %s bundle, found %s:\n' "${SHORT_BOARD_NAME}" "${#bundle_zips[@]}"
-            printf '  %s\n' "${bundle_zips[@]:-}"
-            exit 1
-          fi
+          # INI is written by the config step to the board's meta output folder (./generated/),
+          # the combined bootloader + firmware image by the "bin" target to firmware/deliver/
+          cp "generated/tunerstudio/generated/rusefi_${SHORT_BOARD_NAME}.ini" "rusefi_${SHORT_BOARD_NAME}.ini"
+          cp "ext/rusefi/firmware/deliver/rusefi.bin" "rusefi_${SHORT_BOARD_NAME}.bin"
 
-          bundle_zip="${bundle_zips[0]}"
-          ini_entry="$(zipinfo -1 "${bundle_zip}" | awk -v ini="rusefi_${SHORT_BOARD_NAME}.ini" '{ n = split($0, p, "/") } p[n] == ini { print; exit }')"
-          bin_entry="$(zipinfo -1 "${bundle_zip}" | awk '/\/rusefi\.bin$/ { print; exit }')"
-
-          if [ -z "${ini_entry}" ]; then
-            echo "Could not find rusefi_${SHORT_BOARD_NAME}.ini in ${bundle_zip}"
-            exit 1
-          fi
-          if [ -z "${bin_entry}" ]; then
-            echo "Could not find rusefi.bin in ${bundle_zip}"
-            exit 1
-          fi
-
-          unzip -p "${bundle_zip}" "${ini_entry}" > rusefi_${SHORT_BOARD_NAME}.ini
-          unzip -p "${bundle_zip}" "${bin_entry}" > rusefi_${SHORT_BOARD_NAME}.bin
-
-          test -s rusefi_${SHORT_BOARD_NAME}.ini
-          test -s rusefi_${SHORT_BOARD_NAME}.bin
-          sha256sum rusefi_${SHORT_BOARD_NAME}.ini rusefi_${SHORT_BOARD_NAME}.bin
+          test -s "rusefi_${SHORT_BOARD_NAME}.ini"
+          test -s "rusefi_${SHORT_BOARD_NAME}.bin"
+          sha256sum "rusefi_${SHORT_BOARD_NAME}.ini" "rusefi_${SHORT_BOARD_NAME}.bin"
 
       - name: Upload INI to TS definitions API
         env:
@@ -107,3 +91,6 @@ jobs:
         with:
           name: rusefi_${{ env.SHORT_BOARD_NAME }}.bin
           path: rusefi_${{ env.SHORT_BOARD_NAME }}.bin
+          # custom-board-build already uploads deliver/rusefi.bin under this name when artifacts contains "bin";
+          # replace it so the artifact keeps carrying the board-named file
+          overwrite: true
