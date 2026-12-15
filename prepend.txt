@@ -14,7 +14,10 @@
 #define FUEL_LOAD_COUNT 14
 // Same value as rusefi_config.txt; repeated here because the board page generator (board_page3.txt) only reads prepends
 #define CLT_IDLE_TABLE_CLT_SIZE 8
-#define LUA_SCRIPT_SIZE 4
+// Lua is disabled (EFI_LUA=FALSE in board.mk), so the script buffer is never used. It cannot be tiny though:
+// every engine preset file is compiled (ext/rusefi engines.mk), some call setLuaScript() with literal scripts, and
+// with LTO a truncating strncpy fails the build (-Wstringop-truncation). 
+#define LUA_SCRIPT_SIZE 640
 
 #define TPS_PPS_TOO_LOW_THRESHOLD -25
 #define MAX_TPS_PPS_DISCREPANCY 10

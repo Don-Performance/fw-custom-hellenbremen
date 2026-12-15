@@ -71,7 +71,10 @@ DDEFS += -DTSCAN_ALWAYS_DLC_8=TRUE
 
 # This custom firmware does not use Lua scripting or WiFi.
 DDEFS += -DEFI_LUA=FALSE
-DDEFS += -DEFI_LUA_LOOKUP=FALSE
+# The make variable selects value_lookup_stubs.cpp in ext/rusefi lua.mk instead of the large generated name lookups
+# (only used by rusEFI console get/set by field name). The define alone does not change what is compiled.
+EFI_LUA_LOOKUP = FALSE
+DDEFS += -DEFI_LUA_LOOKUP=$(EFI_LUA_LOOKUP)
 DDEFS += -DWITH_LUA_CONSUMPTION=FALSE
 DDEFS += -DWITH_LUA_PID=FALSE
 DDEFS += -DWITH_LUA_STOP_ENGINE=FALSE
