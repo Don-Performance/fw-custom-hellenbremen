@@ -80,3 +80,18 @@ DDEFS += -DWITH_LUA_PID=FALSE
 DDEFS += -DWITH_LUA_STOP_ENGINE=FALSE
 DDEFS += -DEFI_WIFI=FALSE
 DDEFS += -DEFI_TCU=FALSE
+
+# Hardware not present on this engine: no high-pressure (GDI) fuel pump, no ECU-controlled alternator
+DDEFS += -DEFI_HPFP=FALSE
+DDEFS += -DEFI_ALTERNATOR_CONTROL=FALSE
+# Virtual dyno (hp/torque estimation from rpm rise); hp/torque output channels read -1 when disabled
+DDEFS += -DEFI_DYNO_VIEW=FALSE
+# rusEFI Java console / development tooling, not used with TunerStudio
+DDEFS += -DEFI_ENGINE_SNIFFER=FALSE
+DDEFS += -DEFI_LOGIC_ANALYZER=FALSE
+DDEFS += -DEFI_ENGINE_EMULATOR=FALSE
+DDEFS += -DEFI_EMULATE_POSITION_SENSORS=FALSE
+DDEFS += -DENABLE_PERF_TRACE=FALSE
+# No CAN GPIO expander boxes; wideband controller firmware is not updated from the ECU
+DDEFS += -DEFI_CAN_GPIO=FALSE
+DDEFS += -DEFI_WIDEBAND_FIRMWARE_UPDATE=FALSE
