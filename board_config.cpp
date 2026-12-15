@@ -26,6 +26,7 @@ extern "C" {
 
 #define HARLEY_V_TWIN 45.0
 
+// Every field set here is marked readOnly in board_constants_extensions.ini: keep both in sync.
 static void o2SensorInitialization() {
 	if(config->useWidebandSensor) {
 		engineConfiguration->afr.hwChannel  = EFI_ADC_NONE;
@@ -601,7 +602,8 @@ static void setDpecmHardwareInfo() {
 	setDpecmOtpInfo();
 }
 
-// Set on boot, reset to defaults, burn and after every TS write to the settings page
+// Set on boot, reset to defaults, burn and after every TS write to the settings page.
+// Every field forced here is marked readOnly in board_constants_extensions.ini: keep both in sync.
 void boardConfigOverrides() {
 	static bool hardwareInfoSet = false;
 	if (!hardwareInfoSet) {
