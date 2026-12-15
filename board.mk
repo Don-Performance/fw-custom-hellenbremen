@@ -18,6 +18,9 @@ BOARDINC += $(BOARD_DIR)/generated/controllers/generated
 # rusEFI only includes its own console/binary/generated; without this, live_data.cpp compiles the core
 # live_data_fragments.h (no board live data) while TS_TOTAL_OUTPUT_SIZE includes it, breaking output channel reads
 BOARDINC += $(BOARD_DIR)/generated/console/binary/generated
+# Core live data headers are regenerated into the board's generated folder on every build. Prefer them over
+# rusEFI's committed copies, which lag behind until the fork's gen-configs action commits (e.g. engine_state.txt)
+BOARDINC += $(BOARD_DIR)/generated/live_data_generated
 
 # defines SHORT_BOARD_NAME
 include $(BOARD_DIR)/meta-info.env
