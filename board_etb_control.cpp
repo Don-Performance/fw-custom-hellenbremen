@@ -1,6 +1,7 @@
 #include "pch.h"
 
 #include "board_etb_control.h"
+#include "board_learn_run.h"
 
 #include <algorithm>
 
@@ -394,6 +395,10 @@ float boardAdjustEtbTarget(float currentEtbTarget) {
 }
 
 float boardAdjustEtbTargetFinal(float currentEtbTarget) {
+	// The learning run holds the throttle at its VE column instead of following the pedal.
+	// Vmax limiter, slew limit, ETB rev limiter and min/max position still apply.
+	currentEtbTarget = learnRun.adjustEtbTarget(currentEtbTarget);
+
 	float targetWithVmaxLimit = applyVmaxLimit(currentEtbTarget);
 	return applyEtbTargetSlewLimit(targetWithVmaxLimit);
 }

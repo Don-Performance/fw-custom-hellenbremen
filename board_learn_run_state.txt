@@ -1,0 +1,25 @@
+! DP-113 learning run live data (board_learn_run.cpp), read by the front end through the TS output channels.
+! Field descriptions become log column names: the generator allows at most 34 characters.
+struct_no_prefix board_learn_run_state_s
+	bit learnRunActive;Learn run: active
+	! After the run the throttle stays at idle until the grip was closed once
+	bit learnRunGripLatched;Learn run: close grip
+	! 0 idle, 1 returning, 2 sweeping, 3 finished, 4 aborted or start refused (LearnRunState)
+	uint8_t learnRunState;Learn run: state;"", 1, 0, 0, 4, 0
+	! Reason of the last end or refused start (LearnRunAbortReason), kept until the next start
+	uint8_t learnRunAbortReason;Learn run: abort reason;"", 1, 0, 0, 21, 0
+	! Counts every end and refused start (wraps), so a repeated reason is noticed
+	uint8_t learnRunEndCount;Learn run: end count;"", 1, 0, 0, 255, 0
+	! VE load column, 1-based, 0 = none
+	uint8_t learnRunColumn;Learn run: column;"", 1, 0, 0, 255, 0
+	uint8_t learnRunColumnLearned;Learn run: column cells learned;"", 1, 0, 0, 255, 0
+	uint8_t learnRunProgress;Learn run: learned cells;"%", 1, 0, 0, 100, 0
+	! Sweep of the current column, 1-based, 0 = none
+	uint8_t learnRunSweep;Learn run: sweep;"", 1, 0, 0, 255, 0
+	uint16_t autoscale learnRunTargetTps;Learn run: target TPS;"%", 0.1, 0, 0, 100, 1
+	uint16_t learnRunSweepPeakRpm;Learn run: sweep peak RPM;"RPM", 1, 0, 0, 18000, 0
+	uint16_t learnRunCellsTotal;Learn run: cells in run;"", 1, 0, 0, 65535, 0
+	uint16_t learnRunCellsLearned;Learn run: cells learned;"", 1, 0, 0, 65535, 0
+	! Reached, but not enough weight to count as learned
+	uint16_t learnRunCellsReached;Learn run: cells reached;"", 1, 0, 0, 65535, 0
+end_struct
