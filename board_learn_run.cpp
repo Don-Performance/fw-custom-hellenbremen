@@ -19,10 +19,12 @@ namespace {
 constexpr float LEARN_RUN_REACHED_SHARE = 0.1f;
 // The RPM counts as still rising while it gains at least this much within learnRunStallTime
 constexpr float LEARN_RUN_STALL_RPM_DELTA = 50.0f;
-// Time the ETB gets to open to the column target (slew limited) before the run aborts
+// Time the ETB gets to reach the column target on top of the opening ramp before the run aborts
 constexpr float LEARN_RUN_ARRIVAL_TIMEOUT_S = 3.0f;
-// Grip rolled back below closed, same threshold as the cruise control standby in board_can.cpp
-constexpr float LEARN_RUN_GRIP_ROLLBACK = -5.0f;
+// After the run the real grip counts as closed below this
+constexpr float LEARN_RUN_GRIP_CLOSED = 3.0f;
+// Longer ETB pauses are not ramped across
+constexpr float LEARN_RUN_RAMP_MAX_DT = 0.1f;
 
 float getRequiredCellWeight() {
 	return std::max(config->learnRunCellWeight, 1.0f);
@@ -38,8 +40,8 @@ const char* getLearnRunAbortReasonName(LearnRunAbortReason reason) {
 		case LearnRunAbortReason::NoCells:            return "no cells in range";
 		case LearnRunAbortReason::EngineNotRunning:   return "engine not running";
 		case LearnRunAbortReason::NoGear:             return "neutral or unknown gear";
-		case LearnRunAbortReason::GripOpened:         return "grip opened";
-		case LearnRunAbortReason::GripRolledBack:     return "grip rolled back";
+		case LearnRunAbortReason::ReservedGripOpened:     return "grip opened (unused)";
+		case LearnRunAbortReason::ReservedGripRolledBack: return "grip rolled back (unused)";
 		case LearnRunAbortReason::HandBrake:          return "front brake";
 		case LearnRunAbortReason::FootBrake:          return "rear brake";
 		case LearnRunAbortReason::Clutch:             return "clutch";
@@ -70,8 +72,61 @@ void LearnRun::requestAbort(LearnRunAbortReason reason) {
 	}
 
 	m_throttleOverride = false;
-	applyVirtualPedal(false);
+	latchGrip();
 	m_abortRequest     = reason;
+}
+
+// Ends the throttle override without handing the throttle to a grip that may still be open:
+// the virtual pedal reads 0 (idle) until updateGripLatch() saw the real grip closed.
+void LearnRun::latchGrip() {
+	m_gripLatched = true;
+	Sensor::setMockValue(SensorType::AcceleratorPedal, 0.0f, true);
+}
+
+// Slow callback
+void LearnRun::updateGripLatch() {
+	if (!m_gripLatched) {
+		return;
+	}
+
+	// An invalid grip is left to rusEFI's own pedal fault handling (closed throttle)
+	const auto grip = Sensor::get(SensorType::AcceleratorPedalPrimary);
+	if (!grip || grip.Value < LEARN_RUN_GRIP_CLOSED) {
+		m_gripLatched = false;
+		applyVirtualPedal(false);
+	}
+}
+
+// ETB thread, every ETB cycle
+float LearnRun::adjustEtbTarget(float pedalTarget) {
+	if (!m_throttleOverride) {
+		m_rampActive = false;
+		return pedalTarget;
+	}
+
+	const efitick_t nowNt = getTimeNowNt();
+	if (!m_rampActive) {
+		// Take over from wherever the throttle is
+		m_rampActive = true;
+		m_rampValue  = pedalTarget;
+		m_rampTimer.reset(nowNt);
+	}
+
+	float dt = m_rampTimer.getElapsedSecondsAndReset(nowNt);
+	if (dt < 0.0f || dt > LEARN_RUN_RAMP_MAX_DT) {
+		dt = 0.0f;
+	}
+
+	// Opening is ramped, closing is immediate. The ETB target slew limit applies on top.
+	const float target = m_throttleTarget;
+	const float rate   = config->learnRunOpenRate;
+	if (target > m_rampValue && rate > 0.0f) {
+		m_rampValue = std::min(target, m_rampValue + rate * dt);
+	} else {
+		m_rampValue = target;
+	}
+
+	return m_rampValue;
 }
 
 // While the run holds the throttle, the filtered pedal reads a virtual value at least as open
@@ -188,22 +243,11 @@ LearnRunAbortReason LearnRun::checkLimits(float rpm) {
 		return LearnRunAbortReason::RpmLimit;
 	}
 
-	// AcceleratorPedal reads the virtual pedal during the run: check the real grip
-	const auto grip = Sensor::get(SensorType::AcceleratorPedalPrimary);
-	const auto tps  = Sensor::get(SensorType::Tps1);
-	const auto clt  = Sensor::get(SensorType::Clt);
-	if (!grip || !tps || !clt) {
+	// The grip is ignored during the run (it may be open at the start and moved at any time)
+	const auto tps = Sensor::get(SensorType::Tps1);
+	const auto clt = Sensor::get(SensorType::Clt);
+	if (!tps || !clt) {
 		return LearnRunAbortReason::SensorInvalid;
-	}
-
-	// Twisting the grip takes the throttle back at any time
-	if (grip.Value > config->learnRunMaxPedal) {
-		return LearnRunAbortReason::GripOpened;
-	}
-
-	// Rolling the grip back cancels like it cancels the cruise control (board_can.cpp)
-	if (grip.Value < LEARN_RUN_GRIP_ROLLBACK) {
-		return LearnRunAbortReason::GripRolledBack;
 	}
 
 	if (clt.Value > config->learnRunAbortEts) {
@@ -229,7 +273,7 @@ LearnRunAbortReason LearnRun::checkLimits(float rpm) {
 
 	if (lambdaValid && !tooLean) {
 		m_leanTimer.reset();
-	} else if (m_leanTimer.hasElapsedMs(config->learnRunLimitTime)) {
+	} else if (m_leanTimer.hasElapsedMs(config->learnRunLeanTime)) {
 		return lambdaValid ? LearnRunAbortReason::LeanLimit : LearnRunAbortReason::SensorInvalid;
 	}
 
@@ -243,12 +287,12 @@ LearnRunAbortReason LearnRun::checkLimits(float rpm) {
 	}
 
 	if (!m_throttleArrived) {
-		if (m_phaseTimer.hasElapsedSec(LEARN_RUN_ARRIVAL_TIMEOUT_S)) {
+		if (m_phaseTimer.hasElapsedSec(m_arrivalTimeoutS)) {
 			return LearnRunAbortReason::ThrottleTracking;
 		}
 	} else if (onTarget) {
 		m_trackingTimer.reset();
-	} else if (m_trackingTimer.hasElapsedMs(config->learnRunLimitTime)) {
+	} else if (m_trackingTimer.hasElapsedMs(config->learnRunTpsErrorTime)) {
 		return LearnRunAbortReason::ThrottleTracking;
 	}
 
@@ -274,6 +318,7 @@ void LearnRun::start() {
 	}
 
 	m_hasRun = true;
+	m_gripLatched = false;
 	learnRunAbortReason = (uint8_t)LearnRunAbortReason::None;
 
 	if (!selectColumn(0)) {
@@ -308,7 +353,10 @@ void LearnRun::setThrottle(float target) {
 	m_throttleTarget = target;
 	// An abort requested meanwhile (CAN RX thread) must not get the throttle back
 	m_throttleOverride = m_abortRequest == LearnRunAbortReason::None;
-	applyVirtualPedal(m_throttleOverride);
+	// On a pending abort the grip latch (requestAbort()) keeps the virtual pedal at 0
+	if (m_throttleOverride) {
+		applyVirtualPedal(true);
+	}
 }
 
 // Throttle to the return position until the eddy current brake has pulled the RPM down to the minimum
@@ -323,7 +371,14 @@ void LearnRun::beginSweep() {
 	m_state           = LearnRunState::Sweeping;
 	m_throttleArrived = false;
 	m_sweepPeakRpm    = Sensor::getOrZero(SensorType::Rpm);
-	setThrottle(config->veLoadBins[m_loadIdx]);
+
+	const float target = config->veLoadBins[m_loadIdx];
+	const float rampS  = config->learnRunOpenRate > 0
+		? std::max(target - (float)m_throttleTarget, 0.0f) / config->learnRunOpenRate
+		: 0.0f;
+	m_arrivalTimeoutS = LEARN_RUN_ARRIVAL_TIMEOUT_S + rampS;
+
+	setThrottle(target);
 	m_phaseTimer.reset();
 	m_stallTimer.reset();
 	m_trackingTimer.reset();
@@ -341,7 +396,7 @@ void LearnRun::sweep(float rpm) {
 	}
 
 	// The sweep ends at the maximum RPM, or where this throttle cannot pull the RPM any higher
-	if (rpm >= config->learnRunMaxRpm || m_stallTimer.hasElapsedSec(config->learnRunStallTime)) {
+	if (rpm >= config->learnRunMaxRpm || m_stallTimer.hasElapsedSec((float)config->learnRunStallTime)) {
 		endSweep(std::max(rpm, m_sweepPeakRpm));
 	}
 }
@@ -369,9 +424,9 @@ void LearnRun::endSweep(float peakRpm) {
 }
 
 void LearnRun::finish(LearnRunState endState, LearnRunAbortReason reason) {
-	// Throttle back to the real pedal first
+	// Throttle to idle first, back to the real grip once it was closed (updateGripLatch())
 	m_throttleOverride = false;
-	applyVirtualPedal(false);
+	latchGrip();
 
 	m_state             = endState;
 	learnRunAbortReason = (uint8_t)reason;
@@ -408,6 +463,8 @@ void LearnRun::update() {
 			start();
 		}
 	}
+
+	updateGripLatch();
 
 	if (isActive()) {
 		const float rpm = Sensor::getOrZero(SensorType::Rpm);
@@ -454,6 +511,7 @@ void LearnRun::updateLiveData() {
 	const bool active = isActive();
 
 	learnRunActive    = active;
+	learnRunGripLatched = m_gripLatched;
 	learnRunState     = (uint8_t)m_state;
 	learnRunTargetTps = active ? (float)m_throttleTarget : 0.0f;
 	learnRunColumn    = active ? (uint8_t)(m_loadIdx + 1) : 0;

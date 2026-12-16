@@ -33,15 +33,15 @@ enum class LearnRunAbortReason : uint8_t {
 	NoCells            = 4,  // TPS/RPM range of the run contains no VE cell
 	EngineNotRunning   = 5,
 	NoGear             = 6,  // Neutral or unknown gear
-	GripOpened         = 7,  // Real grip above learnRunMaxPedal
-	GripRolledBack     = 8,  // Real grip rolled back below closed, as for the cruise control
+	ReservedGripOpened = 7,  // No longer used: the grip is ignored during the run
+	ReservedGripRolledBack = 8, // No longer used: the grip is ignored during the run
 	HandBrake          = 9,  // Front brake lever (CAN), as for the cruise control
 	FootBrake          = 10, // Rear brake pedal (CAN), as for the cruise control
 	Clutch             = 11, // Clutch pulled (CAN), as for the cruise control
 	RpmLimit           = 12,
 	TempLimit          = 13,
 	LeanLimit          = 14,
-	SensorInvalid      = 15, // TPS, real grip (AcceleratorPedalPrimary), CLT or lambda invalid
+	SensorInvalid      = 15, // TPS, CLT or lambda invalid
 	ThrottleTracking   = 16, // Measured TPS does not reach or follow the target
 	AutotuneStopped    = 17,
 	Shutdown           = 18,
@@ -72,9 +72,8 @@ public:
 	// Autotune (fast callback): a sample passed the autotune conditions and was used for these cells
 	void onValidSample(const bilinear_cell_selection_s& selection);
 
-	// ETB target hook
-	bool isThrottleOverrideActive() const { return m_throttleOverride; }
-	float getThrottleTarget() const { return m_throttleTarget; }
+	// ETB target hook (ETB thread): the run's target, opened at learnRunOpenRate, or the pedal target
+	float adjustEtbTarget(float pedalTarget);
 
 	void fillCellStatus(uint8_t (&status)[VE_LOAD_COUNT][VE_RPM_COUNT]) const;
 
@@ -94,6 +93,8 @@ private:
 	bool isCellLearned(size_t loadIdx, size_t rpmIdx) const;
 	void updateLiveData();
 	void applyVirtualPedal(bool active);
+	void latchGrip();
+	void updateGripLatch();
 
 	volatile bool m_startRequested = false;
 	volatile LearnRunAbortReason m_abortRequest = LearnRunAbortReason::None;
@@ -101,6 +102,16 @@ private:
 	// Read by the ETB controller
 	volatile bool  m_throttleOverride = false;
 	volatile float m_throttleTarget   = 0.0f;
+
+	// Opening ramp, owned by the ETB thread (adjustEtbTarget())
+	bool  m_rampActive = false;
+	float m_rampValue  = 0.0f;
+	Timer m_rampTimer;
+
+	// After the run the virtual pedal stays at 0 until the real grip was closed once
+	volatile bool m_gripLatched = false;
+
+	float m_arrivalTimeoutS = 0.0f; // Time the throttle gets to reach the column in this sweep
 
 	// Written by the slow callback, read by onValidSample() in the fast callback
 	volatile LearnRunState m_state = LearnRunState::Idle;

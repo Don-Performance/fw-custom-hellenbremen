@@ -283,21 +283,22 @@ void boardDefaultConfiguration() {
 
 	// Autotune learning run (dyno only, DP-113)
 	config->learnRunEnabled = false;
-	config->learnRunMinTps = 5;
+	config->learnRunMinTps = 10;
 	config->learnRunMaxTps = 100;
 	config->learnRunMinRpm = 1500;
 	config->learnRunMaxRpm = 5500;
 	config->learnRunCellWeight = 50.0f; // ~0.25 s at the cell centre, a sweep passes each cell quickly
-	config->learnRunReturnTps = 0;
-	config->learnRunStallTime = 4;
+	config->learnRunReturnTps = 2;
+	config->learnRunStallTime = 1.0f;
+	config->learnRunOpenRate = 200; // 2 -> 15 % in 65 ms, 2 -> 100 % in 490 ms
 	config->learnRunMaxSweeps = 3;
 	config->learnRunReturnTimeout = 30;
 	config->learnRunAbortRpm = 5800;
 	config->learnRunAbortEts = 150;
-	config->learnRunAbortAfr = 16.0f;
-	config->learnRunLimitTime = 500;
+	config->learnRunAbortAfr = 18.0f;
+	config->learnRunLeanTime = 1500;
+	config->learnRunTpsErrorTime = 500;
 	config->learnRunMaxTpsError = 5;
-	config->learnRunMaxPedal = 5;
 
 	// Idle base autotune conditions
 	config->atIdleBaseMinRpm = 700;

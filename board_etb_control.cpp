@@ -397,9 +397,7 @@ float boardAdjustEtbTarget(float currentEtbTarget) {
 float boardAdjustEtbTargetFinal(float currentEtbTarget) {
 	// The learning run holds the throttle at its VE column instead of following the pedal.
 	// Vmax limiter, slew limit, ETB rev limiter and min/max position still apply.
-	if (learnRun.isThrottleOverrideActive()) {
-		currentEtbTarget = learnRun.getThrottleTarget();
-	}
+	currentEtbTarget = learnRun.adjustEtbTarget(currentEtbTarget);
 
 	float targetWithVmaxLimit = applyVmaxLimit(currentEtbTarget);
 	return applyEtbTargetSlewLimit(targetWithVmaxLimit);

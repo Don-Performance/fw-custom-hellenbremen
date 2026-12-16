@@ -2,6 +2,8 @@
 ! Field descriptions become log column names: the generator allows at most 34 characters.
 struct_no_prefix board_learn_run_state_s
 	bit learnRunActive;Learn run: active
+	! After the run the throttle stays at idle until the grip was closed once
+	bit learnRunGripLatched;Learn run: close grip
 	! 0 idle, 1 returning, 2 sweeping, 3 finished, 4 aborted or start refused (LearnRunState)
 	uint8_t learnRunState;Learn run: state;"", 1, 0, 0, 4, 0
 	! Reason of the last end or refused start (LearnRunAbortReason), kept until the next start
