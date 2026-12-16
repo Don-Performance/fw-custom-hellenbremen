@@ -18,6 +18,9 @@ BOARDINC += $(BOARD_DIR)/generated/controllers/generated
 # rusEFI only includes its own console/binary/generated; without this, live_data.cpp compiles the core
 # live_data_fragments.h (no board live data) while TS_TOTAL_OUTPUT_SIZE includes it, breaking output channel reads
 BOARDINC += $(BOARD_DIR)/generated/console/binary/generated
+# Core live data headers are regenerated into the board's generated folder on every build. Prefer them over
+# rusEFI's committed copies, which lag behind until the fork's gen-configs action commits (e.g. engine_state.txt)
+BOARDINC += $(BOARD_DIR)/generated/live_data_generated
 
 # defines SHORT_BOARD_NAME
 include $(BOARD_DIR)/meta-info.env
@@ -71,9 +74,27 @@ DDEFS += -DTSCAN_ALWAYS_DLC_8=TRUE
 
 # This custom firmware does not use Lua scripting or WiFi.
 DDEFS += -DEFI_LUA=FALSE
-DDEFS += -DEFI_LUA_LOOKUP=FALSE
+# The make variable selects value_lookup_stubs.cpp in ext/rusefi lua.mk instead of the large generated name lookups
+# (only used by rusEFI console get/set by field name). The define alone does not change what is compiled.
+EFI_LUA_LOOKUP = FALSE
+DDEFS += -DEFI_LUA_LOOKUP=$(EFI_LUA_LOOKUP)
 DDEFS += -DWITH_LUA_CONSUMPTION=FALSE
 DDEFS += -DWITH_LUA_PID=FALSE
 DDEFS += -DWITH_LUA_STOP_ENGINE=FALSE
 DDEFS += -DEFI_WIFI=FALSE
 DDEFS += -DEFI_TCU=FALSE
+
+# Hardware not present on this engine: no high-pressure (GDI) fuel pump, no ECU-controlled alternator
+DDEFS += -DEFI_HPFP=FALSE
+DDEFS += -DEFI_ALTERNATOR_CONTROL=FALSE
+# Virtual dyno (hp/torque estimation from rpm rise); hp/torque output channels read -1 when disabled
+DDEFS += -DEFI_DYNO_VIEW=FALSE
+# rusEFI Java console / development tooling, not used with TunerStudio
+DDEFS += -DEFI_ENGINE_SNIFFER=FALSE
+DDEFS += -DEFI_LOGIC_ANALYZER=FALSE
+DDEFS += -DEFI_ENGINE_EMULATOR=FALSE
+DDEFS += -DEFI_EMULATE_POSITION_SENSORS=FALSE
+DDEFS += -DENABLE_PERF_TRACE=FALSE
+# No CAN GPIO expander boxes; wideband controller firmware is not updated from the ECU
+DDEFS += -DEFI_CAN_GPIO=FALSE
+DDEFS += -DEFI_WIDEBAND_FIRMWARE_UPDATE=FALSE

@@ -70,6 +70,7 @@ public:
 	void applyingToRAM();
 	void burningROM();
 	void onShutdown();
+	void resetUntrackedData();
 	void prepareFetchData();
 	void onLiveDataRead();
 	void resetApplyToRAMIndicator();
@@ -92,6 +93,9 @@ public:
 	bool stftBefore;
 
 private:
+	void saveTune(bool untracked);
+	void recordUntrackedChanges();
+
 	Timer m_autoApplyTimer;
 	// Applying to RAM and persisting to flash are separate operations.
 	bool m_pendingBurn = false;
